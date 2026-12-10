@@ -66,7 +66,7 @@ Test database: MySQL on port 3307, database `flare_indexer_services`, user `inde
 ## Tech Stack
 
 - **Go 1.26** with **GORM** (MySQL)
-- **Avalanche Go** v1.15.1 (Helicon: auto-renewed validators, ACP-236) for chain interaction
+- **Avalanche Go** v1.15.4 (Helicon: auto-renewed validators, ACP-236) for chain interaction
 - **ava-labs/libevm** (go-ethereum fork used by avalanchego/coreth) for smart contract interaction
 - **gorilla/mux** for HTTP routing
 - **zap** for structured logging
