@@ -5,7 +5,7 @@ import (
 )
 
 const (
-	ApplicationVersion = "2.6.0"
+	ApplicationVersion = "2.6.1"
 )
 
 var (
