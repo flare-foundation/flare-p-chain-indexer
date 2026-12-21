@@ -492,7 +492,9 @@ func getAddStakerTxOutputs(txID string, tx StakerTx) ([]shared.Output, error) {
 	if err != nil {
 		return nil, err
 	}
-	stakeOuts, err := shared.OutputsFromTxOuts(txID, tx.Stake(), len(outs), PChainStakerInputOutputCreator)
+	// Stake outputs follow the outputs of the tx in the UTXO numbering. The start index is the
+	// number of outputs of the tx, not len(outs): an output with several owners has a row for each.
+	stakeOuts, err := shared.OutputsFromTxOuts(txID, tx.Stake(), len(tx.Outputs()), PChainStakerInputOutputCreator)
 	if err != nil {
 		return nil, err
 	}

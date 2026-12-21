@@ -36,6 +36,23 @@ const (
 	l1ValidatorOwner = "flare1vagxxf9ey3x3cglpe2lx824prws37xr79uarxl"
 )
 
+// Transactions from Coston2, P-chain blocks 11957 (February 2026) and 17100 (December 2026):
+//   - an AddPermissionlessDelegatorTx with one change output and one stake output, each of them
+//     owned by the same three addresses (threshold 1);
+//   - an ExportTx consuming the returned stake, UTXO 1 of the delegator tx, whose spend wedged the
+//     indexer: the stake output was numbered after the three owner rows of the change output
+//     (index 3) instead of after the change output itself (index 1).
+const (
+	multiOwnerDelegatorTxID  = "2hGeGfU7vAi7aMWAGSc5RHfRBpum2LWhxqypv2uxQvZXVrnEA5"
+	multiOwnerDelegatorTxHex = "00000000001a0000007200000000000000000000000000000000000000000000000000000000000000000000000158734f94af871c3d131b56131b6fb7a0291eacadd261e69dfb42a9cdf6f7fddd000000070000000253e89cc00000000000000000000000010000000340c982503bb38f42bd88b8ba953281bca72fd0f16b50b020ff8556fc7f9f88efc17dad2c4fae01c7766cdb20a5bcd2dc7ff069d714911efd25c4aef700000001707288abed3b4da8d181ee2922ac55e1f269845583cf9adff0caee5fd47ddc3c0000000158734f94af871c3d131b56131b6fb7a0291eacadd261e69dfb42a9cdf6f7fddd0000000500002d7bdc49040000000002000000000000000100000000664b4924a25af8be5f07052b2c2e582f7c10a65400000000699c4cf00000000069aec1f000002d79883d200000000000000000000000000000000000000000000000000000000000000000000000000158734f94af871c3d131b56131b6fb7a0291eacadd261e69dfb42a9cdf6f7fddd0000000700002d79883d20000000000000000000000000010000000340c982503bb38f42bd88b8ba953281bca72fd0f16b50b020ff8556fc7f9f88efc17dad2c4fae01c7766cdb20a5bcd2dc7ff069d714911efd25c4aef70000000b0000000000000000000000010000000140c982503bb38f42bd88b8ba953281bca72fd0f1000000010000000900000002d488c1469bf92cfdeb2c164e1608f9c1bef4aec0b39fe33088a97b74268a908a579f079d56728dcfbda297b6f5c7792e26f109914b65ed974dcd1ad155cb61d30139507d355619359a57ce9f85b42c1d5daca3808db218513b45417f5c6bc1bc531bfefef6ae78309486fe114c6d64626b0ba619f453946a385dc8ff4a31b333b701"
+
+	spendMultiOwnerStakeTxID  = "7GSsxdPF5gCABECzeeabmyDYGked1w7vV8jWecjqKu5uBvRHW"
+	spendMultiOwnerStakeTxHex = "0000000000120000007200000000000000000000000000000000000000000000000000000000000000000000000158734f94af871c3d131b56131b6fb7a0291eacadd261e69dfb42a9cdf6f7fddd000000070000000253f7d82a0000000000000000000000010000000340c982503bb38f42bd88b8ba953281bca72fd0f16b50b020ff8556fc7f9f88efc17dad2c4fae01c7766cdb20a5bcd2dc7ff069d714911efd25c4aef700000001df2224dcd3b46da3392c203ffd0e99a6cc65cb79453d24ccac014cb73d6c99510000000158734f94af871c3d131b56131b6fb7a0291eacadd261e69dfb42a9cdf6f7fddd0000000500002d79883d200000000001000000000000000078db5c30bed04c05ce209179812850bbb3fe6d46d7eef3744d814c0da55524790000000158734f94af871c3d131b56131b6fb7a0291eacadd261e69dfb42a9cdf6f7fddd0000000700002d7734313c0000000000000000000000000100000001119bc60ee1b5b4b7d033a2bb026d98800533443c0000000100000009000000018df1af9fc9478dd6ee4aa20b67a09c092ad380195752189f21d86f351e0673537e2e28b023cf6aea79f00f62a00e6857b4f374feda29da934abf080f3f2e224d01"
+
+	// Owner at signature index 0 of the stake output, the signer of the export tx
+	multiOwnerStakeSigner = "costwo1grycy5pmkw8590vghzaf2v5phjnjl583cmc3f5"
+)
+
 // RPC client serving the given transactions from memory
 type fakeRPCClient struct {
 	txs map[ids.ID]*platform.Tx
@@ -176,5 +193,58 @@ func TestDisableL1ValidatorTxUnknownOutputStaysUnresolved(t *testing.T) {
 	}
 	if rows := ins[0].ToDbInputs(); len(rows) != 0 {
 		t.Fatalf("input must not be attributed, got %+v", rows)
+	}
+}
+
+// The UTXOs of a staker tx are numbered by its outputs followed by its stake outputs, however many
+// owners -- and hence database rows -- each of them has
+func TestStakeOutputIndexAfterMultiOwnerOutput(t *testing.T) {
+	setAddressHRP(t, "costwo")
+
+	delegatorTx := parseTx(t, multiOwnerDelegatorTxHex, multiOwnerDelegatorTxID)
+	unsignedDelegatorTx, ok := delegatorTx.Unsigned.(*platform.AddPermissionlessDelegatorTx)
+	if !ok {
+		t.Fatalf("expected an AddPermissionlessDelegatorTx, got %T", delegatorTx.Unsigned)
+	}
+	outs, err := getAddStakerTxOutputs(multiOwnerDelegatorTxID, unsignedDelegatorTx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Three owner rows of the change output, then three owner rows of the stake output
+	expectedIndexes := []uint32{0, 0, 0, 1, 1, 1}
+	if len(outs) != len(expectedIndexes) {
+		t.Fatalf("expected %d output rows, got %d", len(expectedIndexes), len(outs))
+	}
+	for i, out := range outs {
+		if out.Index() != expectedIndexes[i] {
+			t.Fatalf("output row %d: expected output index %d, got %d", i, expectedIndexes[i], out.Index())
+		}
+	}
+
+	// The spend of the returned stake is resolved from the delegator tx fetched from the chain
+	exportTx := parseTx(t, spendMultiOwnerStakeTxHex, spendMultiOwnerStakeTxID)
+	unsignedExportTx, ok := exportTx.Unsigned.(*platform.ExportTx)
+	if !ok {
+		t.Fatalf("expected an ExportTx, got %T", exportTx.Unsigned)
+	}
+	ins := shared.InputsFromTxIns(spendMultiOwnerStakeTxID, unsignedExportTx.Ins,
+		shared.NewCredentials(exportTx.Creds, exportTx.Unsigned.Bytes()))
+	list := shared.NewInputList(ins)
+
+	updater := newTestInputUpdater(delegatorTx)
+	notUpdated, err := updater.updateFromChain(list, updater.UpdateInputsFromCache(list))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if notUpdated.Cardinality() != 0 {
+		t.Fatalf("unresolved inputs: %v", notUpdated)
+	}
+
+	rows := ins[0].ToDbInputs()
+	if len(rows) != 1 {
+		t.Fatalf("expected one input row for the stake spend, got %d", len(rows))
+	}
+	if rows[0].Address != multiOwnerStakeSigner || rows[0].OutTxID != multiOwnerDelegatorTxID || rows[0].OutIdx != 1 || rows[0].Amount != 50000000000000 {
+		t.Fatalf("unexpected stake input row %+v", *rows[0])
 	}
 }
